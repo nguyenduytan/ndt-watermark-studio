@@ -1,6 +1,6 @@
 # Watermark Studio — browser automation guide
 
-**[Live editor](https://nguyenduytan.github.io/ndt-watermark-studio/)** · [Quick start](README.md) · [Machine summary](llms.txt) · [Runnable Playwright example](examples/agent-batch.mjs)
+**[Live editor](https://new.id.vn/ndt-watermark-studio/)** · [Quick start](README.md) · [Machine summary](llms.txt) · [Runnable Playwright example](examples/agent-batch.mjs)
 
 Free, MIT-licensed photo and video watermarking with no upload backend, account, or API key. This is an **in-page JavaScript API**, not a REST endpoint or a Node import. Use a dedicated Chromium page or context so automation does not change a human's open project. For offline use, extract the repository and navigate to its local `index.html`.
 
@@ -8,7 +8,7 @@ Free, MIT-licensed photo and video watermarking with no upload backend, account,
 
 ```js
 // Playwright, with an existing `page` and `photoBytes` (e.g. from fs.readFile).
-await page.goto('https://nguyenduytan.github.io/ndt-watermark-studio/', { waitUntil: 'load' });
+await page.goto('https://new.id.vn/ndt-watermark-studio/', { waitUntil: 'load' });
 await page.waitForFunction(() => Boolean(window.WatermarkStudio));
 await page.evaluate(() => window.WatermarkStudio.ready.then(() => undefined));
 

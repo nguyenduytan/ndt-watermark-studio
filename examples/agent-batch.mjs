@@ -11,7 +11,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { chromium } from 'playwright';
 
-const app = process.env.WATERMARK_STUDIO_URL || 'https://nguyenduytan.github.io/ndt-watermark-studio/';
+const app = process.env.WATERMARK_STUDIO_URL || 'https://new.id.vn/ndt-watermark-studio/';
 const [output, ...args] = process.argv.slice(2);
 const split = args.indexOf('--');
 const photos = args.slice(0, Math.max(0, split));

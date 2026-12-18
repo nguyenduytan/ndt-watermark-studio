@@ -35,4 +35,4 @@ Allow: /
 #   /ndt-watermark-studio/llms.txt      capability + API summary
 #   /ndt-watermark-studio/AGENTS.md     integration notes
 #   /ndt-watermark-studio/sitemap.xml   canonical URLs
-Sitemap: https://nguyenduytan.github.io/ndt-watermark-studio/sitemap.xml
+Sitemap: https://new.id.vn/ndt-watermark-studio/sitemap.xml

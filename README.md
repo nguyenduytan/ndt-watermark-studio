@@ -2,7 +2,7 @@
 
 Offline photo and video watermarking for Windows and the web. Edit layered marks, preview client proofs and export to a local folder. No account or upload service.
 
-[Open editor](https://nguyenduytan.github.io/ndt-watermark-studio/) · [Try sample photos](https://nguyenduytan.github.io/ndt-watermark-studio/?demo) · [Download latest release](https://github.com/nguyenduytan/ndt-watermark-studio/releases/latest) · [Hướng dẫn tiếng Việt](desktop/README.md)
+[Open editor](https://new.id.vn/ndt-watermark-studio/) · [Try sample photos](https://new.id.vn/ndt-watermark-studio/?demo) · [Download latest release](https://github.com/nguyenduytan/ndt-watermark-studio/releases/latest) · [Hướng dẫn tiếng Việt](desktop/README.md)
 
 ![NDT Watermark Studio with sample photos and a layered proof](docs/studio.png)
 

@@ -2,12 +2,12 @@
 
 > Free, MIT-licensed browser editor for watermarking photos and videos. It supports text, image, and animated video layers plus visible, recipient-specific client proofs. Local media stays on-device; no account, upload backend, or API key.
 
-- [Web editor](https://nguyenduytan.github.io/ndt-watermark-studio/)
+- [Web editor](https://new.id.vn/ndt-watermark-studio/)
 - [Source repository](https://github.com/nguyenduytan/ndt-watermark-studio)
 
 ## Integration
 
-- [Agent API guide](https://nguyenduytan.github.io/ndt-watermark-studio/AGENTS.md): method signatures, working examples, format constraints, and privacy behavior.
+- [Agent API guide](https://new.id.vn/ndt-watermark-studio/AGENTS.md): method signatures, working examples, format constraints, and privacy behavior.
 - [Playwright batch example](https://github.com/nguyenduytan/ndt-watermark-studio/blob/main/examples/agent-batch.mjs): local photo inputs to a personalized ZIP.
 
 This is an in-page JavaScript API, not a REST service. Open the editor in Chromium, wait for `window.WatermarkStudio` and its `ready` promise, then call `describe()` and `getState()` for supported fields and formats. Use a separate page or browser context for each job.
