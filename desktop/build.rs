@@ -15,6 +15,7 @@ fn main() {
         "vendor/qrcode.js",
         "vendor/qrcode_UTF8.js",
         "pro.js",
+        "advanced.js",
         "pro.css",
         "effects.js",
         "library.js",

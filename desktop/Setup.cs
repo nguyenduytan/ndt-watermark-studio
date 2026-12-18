@@ -18,7 +18,7 @@ class Setup {
     }
     [STAThread]
     static int Main(string[] args) {
-        const string title = "NDT Watermark Studio 1.0.0";
+        const string title = "NDT Watermark Studio 1.0.2";
         bool test = args.Length == 1 && args[0] == "--verify";
         try {
             if (test) {

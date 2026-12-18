@@ -2,11 +2,11 @@
 (() => {
   const defaults = {glow2:false,halo:'#00ebdc',radius2:4,gradient:false,endColor:'#109b9f',
     alphaStroke:0,blur:1,dx:.3,dy:.6,shade:'#091923',shadeOpacity:75,
-    smart:false,autoPlace:false,corners:false,grid:false,animation:'none',speed:4,frames:[]};
+    adaptive:false,smart:false,autoPlace:false,corners:false,grid:false,animation:'none',speed:4,frames:[]};
   const bounds = new Map();
   // One reusable WebGL2 pass. Keep a Canvas gradient fallback for software-only devices.
   let gpu;
-  function buildGradient(){
+  function buildEffects(){
     const surface=document.createElement('canvas');
     const gl=surface.getContext('webgl2',{premultipliedAlpha:false,failIfMajorPerformanceCaveat:true});
     if(!gl)return null;
@@ -20,24 +20,42 @@
       void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
       uv=vec2(p.x,1.0-p.y);gl_Position=vec4(2.0*p-1.0,0.0,1.0);}`);
     shader(gl.FRAGMENT_SHADER,`precision highp float;
-      in vec2 uv;uniform sampler2D src;uniform vec3 start,endColor;uniform vec2 size;
+      in vec2 uv;uniform sampler2D src;uniform vec3 start,endColor;uniform vec2 size;uniform float stroke;uniform vec3 outline;uniform bool tint;
       out vec4 result;void main(){
         float f=dot(uv*size,size)/dot(size,size);
-        result=vec4(mix(start,endColor,f),texture(src,uv).a);
+        vec4 original=texture(src,uv);
+        vec3 rgb=tint?mix(start,endColor,f):original.rgb;
+        float a=original.a;
+        if(stroke>0.0 && a<1.0){
+          float edge=0.0;
+          for(int i=0;i<48;i++){
+            float angle=float(i)*6.2831853/48.0;
+            float mask=texture(src,uv+stroke*vec2(cos(angle),sin(angle))/size).a;
+            edge+=mask*(1.0-edge);
+          }
+          float behind=(1.0-a)*edge;
+          rgb=(rgb*a+outline*behind)/max(a+behind,0.00001);
+          a+=behind;
+        }
+        result=vec4(rgb,a);
       }`);
     gl.linkProgram(program);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null;
     gl.useProgram(program);
     gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     const limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     const color=(name,hex)=>gl.uniform3fv(gl.getUniformLocation(program,name),hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255));
-    return (canvas,ctx,l)=>{
+    return (canvas,ctx,l,unit)=>{
       const {width:w,height:h}=canvas;
       if(gl.isContextLost()||Math.max(w,h)>limit)return false;
       surface.width=w;surface.height=h;gl.viewport(0,0,w,h);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
-      color('start',l.fill);color('endColor',l.endColor);
+      color('start',l.fill);color('endColor',l.gradient?l.endColor:l.fill);color('outline',l.outline);
+      gl.uniform1i(gl.getUniformLocation(program,'tint'),l.gradient||l.smart&&l.kind!=='text'?1:0);
+      gl.uniform1f(gl.getUniformLocation(program,'stroke'),unit*l.alphaStroke);
       gl.uniform2f(gl.getUniformLocation(program,'size'),w,h);
       gl.drawArrays(gl.TRIANGLES,0,3);
       if(gl.getError()!==gl.NO_ERROR)return false;
@@ -59,8 +77,9 @@
   const probe=sample.getContext('2d',{willReadFrequently:true});
   function prepare(ctx,input,t,w,h) {
     const l={...defaults,...input};
+    if(l.adaptive){l.smart=true;l.autoPlace=true;}
     if(l.smart || l.autoPlace) {
-      probe.drawImage(ctx.canvas,0,0,48,36);
+      probe.clearRect(0,0,48,36);probe.drawImage(ctx.canvas,0,0,48,36);
       const data=probe.getImageData(0,0,48,36).data;
       const candidates=l.autoPlace?[[82,84],[18,84],[82,16],[18,16],[50,84]]:[[l.x,l.y]];
       let best=Infinity;
@@ -74,6 +93,11 @@
         const mean=sum/72,score=sq/72-mean*mean;
         if(score<best){
           best=score;l.x=x;l.y=y;
+          if(l.adaptive){
+            l.opacity=Math.min(100,(input.opacity??75)*(1+Math.min(.35,Math.sqrt(Math.max(0,score))/150)));
+            l.shadow=input.shadow||score>650;
+            l.shade=mean>140?'#ffffff':'#000000';
+          }
           if(l.smart){l.fill=mean>140?'#101718':'#ffffff';l.outline=mean>140?'#ffffff':'#111111';l.gradient=false;}
         }
       }
@@ -104,10 +128,10 @@
     if(!flat)return item;
     b.translate(W/2,H/2);flat.paint();b.resetTransform();
     let accelerated=false;
-    if(l.gradient){
+    if((l.alphaStroke||l.gradient||l.smart&&l.kind!=='text')&&NDT.read('gpu',true)){
       try{
-        if(gpu===undefined)gpu=buildGradient();
-        if(gpu)accelerated=gpu(c,b,l);
+        if(gpu===undefined)gpu=buildEffects();
+        if(gpu)accelerated=gpu(c,b,l,unit);
       }catch{gpu=null;}
     }
     if(!accelerated&&(l.gradient || l.smart&&l.kind!=='text')){
@@ -116,7 +140,7 @@
       g.addColorStop(0,l.fill);g.addColorStop(1,l.gradient?l.endColor:l.fill);
       b.fillStyle=g;b.fillRect(0,0,W,H);
     }
-    if(l.alphaStroke>0){
+    if(l.alphaStroke>0&&!accelerated){
       const mask=document.createElement('canvas');mask.width=W;mask.height=H;
       const m=mask.getContext('2d');m.drawImage(c,0,0);
       m.globalCompositeOperation='source-in';m.fillStyle=l.outline;m.fillRect(0,0,W,H);

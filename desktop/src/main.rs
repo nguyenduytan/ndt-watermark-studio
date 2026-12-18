@@ -28,6 +28,9 @@ struct Studio {
     config: PathBuf,
     prefs: Mutex<Preferences>,
     files: Mutex<Vec<PathBuf>>,
+    batch_output: Mutex<Option<PathBuf>>,
+    marks: Mutex<Vec<PathBuf>>,
+    retry: Mutex<Option<services::Retry>>,
 }
 impl Studio {
     fn remember(&self, dir: &Path, output: bool) -> Result<()> {
@@ -205,6 +208,31 @@ fn encode(pixels: &[u8], width: u32, height: u32, quality: u8, jpeg: bool) -> Re
     Ok(out)
 }
 
+// Only open a destination already selected through a native picker.
+#[tauri::command]
+fn open_output(state: State<'_, Studio>, batch: bool, expected: String) -> Result<()> {
+    let folder = if batch {
+        state.batch_output.lock().unwrap().clone()
+    } else {
+        state.prefs.lock().unwrap().output.clone()
+    }
+    .ok_or("No output folder")?;
+    if !folder.is_absolute() || !folder.is_dir() || folder != Path::new(&expected) {
+        return Err("Output folder changed or unavailable".into());
+    }
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(folder)
+        .spawn()
+        .map_err(msg)?;
+    Ok(())
+}
+
 // Binary IPC: UTF-8 file name terminated by NUL followed by encoded data or RGBA.
 #[tauri::command]
 async fn write_output(state: State<'_, Studio>, request: Request<'_>) -> Result<String> {
@@ -309,6 +337,9 @@ fn main() {
                 config,
                 prefs: Mutex::new(prefs),
                 files: Mutex::default(),
+                batch_output: Mutex::default(),
+                marks: Mutex::default(),
+                retry: Mutex::default(),
             });
             Ok(())
         })
@@ -317,8 +348,10 @@ fn main() {
             choose_directory,
             read_photo,
             write_output,
+            open_output,
             services::library,
             services::start_job,
+            services::pick_marks,
             services::job_status
         ])
         .run(tauri::generate_context!())

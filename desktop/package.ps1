@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$prefix='dist\NDT-Watermark-Studio-1.0.0'
+$prefix='dist\NDT-Watermark-Studio-1.0.2'
 $desktop="$prefix-Windows-x64"
 $web="$prefix-Web"
 New-Item -ItemType Directory -Force $desktop,$web | Out-Null
@@ -18,7 +18,7 @@ $setup="$prefix-Setup.exe"
 if($LASTEXITCODE -ne 0){ throw 'Installer build failed' }
 $verify=Start-Process -FilePath $setup -ArgumentList '--verify' -PassThru -Wait -WindowStyle Hidden
 if ($verify.ExitCode -ne 0){throw 'Installer extraction failed'}
-$assets=@('index.html','Start NDT.cmd','demo.html','config.js','studio.js','workspace.js','renderer.js','effects.js','library.js','output.js','pro.js','video-export.js','samples.js','studio.css','ndt.css','pro.css','vendor','LICENSE','llms.txt','privacy.html')
+$assets=@('index.html','Start NDT.cmd','demo.html','config.js','studio.js','workspace.js','renderer.js','effects.js','library.js','output.js','pro.js','advanced.js','video-export.js','samples.js','studio.css','ndt.css','pro.css','vendor','LICENSE','llms.txt','privacy.html')
 Copy-Item -LiteralPath $assets -Destination $web -Recurse -Force
 $files=$assets | ForEach-Object { Join-Path $web $_ }
 Compress-Archive -LiteralPath $files -DestinationPath "$web.zip" -Force

@@ -93,7 +93,7 @@
   }
 
   // ---- token expansion -----------------------------------------------
-  var TOKEN_RE = /\{(client|project|file|date|proof)\}/g;
+  var TOKEN_RE = /\{(client|project|file|date|proof|camera|artist|copyright|width|height|folder|extension|make|model)\}/g;
   var KNOWN = { client: true, project: true, file: true, date: true, proof: true };
 
   /**

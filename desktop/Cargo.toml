@@ -1,6 +1,6 @@
 [package]
 name = "ndt-watermark-studio"
-version = "1.0.0"
+version = "1.0.2"
 default-run = "ndt-watermark-studio"
 edition = "2021"
 license = "MIT"

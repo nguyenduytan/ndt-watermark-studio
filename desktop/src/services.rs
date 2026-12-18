@@ -61,28 +61,83 @@ pub fn job_status(job: State<Arc<Job>>, action: String) -> Progress {
     let result = job.status.lock().unwrap().clone();
     result
 }
+async fn select_marks() -> Result<Vec<PathBuf>> {
+    let paths = rfd::AsyncFileDialog::new()
+        .set_title("Watermark PNG · 1–16")
+        .add_filter("PNG", &["png"])
+        .pick_files()
+        .await
+        .ok_or("Canceled")?;
+    if paths.len() > 16 {
+        return Err("16 PNG limit".into());
+    }
+    Ok(paths.iter().map(|f| f.path().to_owned()).collect())
+}
+#[tauri::command]
+pub async fn pick_marks(state: State<'_, Studio>) -> Result<Vec<String>> {
+    let files = select_marks().await?;
+    let names = files
+        .iter()
+        .map(|p| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    *state.marks.lock().unwrap() = files;
+    Ok(names)
+}
+#[derive(Clone)]
+pub struct Retry {
+    input: PathBuf,
+    out: PathBuf,
+    logos: Vec<PathBuf>,
+    opts: Options,
+    only: Option<Vec<PathBuf>>,
+}
 #[tauri::command]
 pub async fn start_job(
+    retry: Option<bool>,
     job: State<'_, Arc<Job>>,
     state: State<'_, Studio>,
     opts: Options,
-) -> Result<Progress> {
-    let input = rfd::AsyncFileDialog::new()
-        .set_title("1 / 3 · Source folder")
-        .pick_folder()
-        .await
-        .ok_or("Canceled")?;
-    let out = rfd::AsyncFileDialog::new()
-        .set_title("2 / 3 · Output folder")
-        .pick_folder()
-        .await
-        .ok_or("Canceled")?;
-    let logo = rfd::AsyncFileDialog::new()
-        .set_title("3 / 3 · Watermark PNG")
-        .add_filter("PNG", &["png"])
-        .pick_file()
-        .await
-        .ok_or("Canceled")?;
+) -> Result<(Progress, String)> {
+    let mut spec = if retry.unwrap_or(false) {
+        state
+            .retry
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("No failed files")?
+    } else {
+        let input = rfd::AsyncFileDialog::new()
+            .set_title("1 / 3 · Source folder")
+            .pick_folder()
+            .await
+            .ok_or("Canceled")?;
+        let out = rfd::AsyncFileDialog::new()
+            .set_title("2 / 3 · Output folder")
+            .pick_folder()
+            .await
+            .ok_or("Canceled")?;
+        let logos = if opts.tracks.is_empty() {
+            select_marks().await?
+        } else {
+            let marks = state.marks.lock().unwrap().clone();
+            if marks.len() != opts.tracks.len() {
+                return Err("Select logos again".into());
+            }
+            marks
+        };
+        Retry {
+            input: input.path().to_owned(),
+            out: out.path().to_owned(),
+            logos,
+            opts,
+            only: None,
+        }
+    };
     let folder = state.config.parent().unwrap();
     fs::create_dir_all(folder).map_err(msg)?;
     let db = folder.join("studio.sqlite");
@@ -99,18 +154,25 @@ pub async fn start_job(
     }
     worker.stop.store(false, Ordering::Relaxed);
     worker.pause.store(false, Ordering::Relaxed);
+    let destination = spec.out.clone();
+    let work = spec.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         jobs::run(
-            input.path(),
-            out.path(),
-            logo.path(),
+            &work.input,
+            &work.out,
+            &work.logos,
             &db,
-            &opts,
+            &work.opts,
             &worker,
-            None,
+            work.only.as_deref(),
         )
     })
     .await;
     job.status.lock().unwrap().running = false;
-    result.map_err(msg)?
+    let progress = result.map_err(msg)??;
+    spec.only = Some(progress.failed.clone());
+    *state.retry.lock().unwrap() = (!progress.failed.is_empty()).then_some(spec);
+    let path = destination.to_string_lossy().into_owned();
+    *state.batch_output.lock().unwrap() = Some(destination);
+    Ok((progress, path))
 }

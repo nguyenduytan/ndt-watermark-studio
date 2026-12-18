@@ -4,12 +4,22 @@ use std::{collections::HashMap, fs, path::PathBuf, time::Duration};
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() < 3 || args.contains(&"--help".into()) {
-        println!("ndt INPUT OUTPUT LOGO.png [--watch] [--recursive] [--pattern TEMPLATE] [--video] [--full] [--config job.toml]\nPhotos: JPEG, PNG, WebP. Videos require FFmpeg 8+ alongside ndt.exe. Ctrl+C stops the watcher.");
+        println!("ndt INPUT OUTPUT LOGO.png [--logo OTHER.png] [--watch] [--recursive] [--pattern TEMPLATE] [--video] [--full] [--config job.toml]\nPhotos: JPEG, PNG, WebP. Videos require FFmpeg 8+ alongside ndt.exe. Ctrl+C stops the watcher.");
         return Ok(());
     }
     let [input, out, logo] =
         [0, 1, 2].map(|i| PathBuf::from(&args[i]).canonicalize().map_err(jobs::err));
     let (input, out, logo) = (input?, out?, logo?);
+    let mut logos = vec![logo];
+    for (i, s) in args.iter().enumerate() {
+        if s == "--logo" {
+            logos.push(
+                PathBuf::from(args.get(i + 1).ok_or("Missing logo")?)
+                    .canonicalize()
+                    .map_err(jobs::err)?,
+            );
+        }
+    }
     let mut opts: jobs::Options = if let Some(i) = args.iter().position(|s| s == "--config") {
         toml::from_str(
             &fs::read_to_string(args.get(i + 1).ok_or("Missing job.toml")?).map_err(jobs::err)?,
@@ -35,7 +45,7 @@ fn main() -> Result<(), String> {
         if watch {
             let mut current = HashMap::new();
             for p in jobs::candidates(&input, opts.video, opts.recursive)? {
-                if p == logo {
+                if logos.contains(&p) {
                     continue;
                 }
                 let m = p.metadata().map_err(jobs::err)?;
@@ -53,7 +63,7 @@ fn main() -> Result<(), String> {
             let status = jobs::run(
                 &input,
                 &out,
-                &logo,
+                &logos,
                 &out.join(".ndt-jobs.sqlite"),
                 &opts,
                 &jobs::Job::default(),

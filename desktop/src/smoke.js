@@ -18,6 +18,13 @@
   el('filename').value='{filename}-proof';
   el('exportBatch').click();
   await wait(()=>!el('exportBatch').disabled);
+  const notice=document.querySelector('.notice');
+  if(!notice?.querySelector('.primary') || notice.querySelector('input').value!==field.value)throw Error('Missing output action');
+  const rejected=await NDT.invoke('open_output',{batch:false,expected:field.value+'-wrong'}).then(()=>false,e=>String(e).includes('changed'));
+  if(!rejected)throw Error('Stale folder check');
+  notice.querySelector('.line button:last-child').click();
+  if(el('exportDialog').open)throw Error('Back to editor');
+  el('exportBtn').click();
   const canvas=document.createElement('canvas');
   for (const [width,height,format,name] of [[640,360,'png','alpha'],[6000,4000,'jpeg','large']]) {
     canvas.width=width;

@@ -49,10 +49,13 @@
   }
   $('chooseFolder').onclick = async () => {
     $('exportStatus').textContent = '';
+    NDT.dismissToast();
     try { await NDT.pickFolder(); }
     catch (err) {
       $('exportStatus').textContent = err.name === 'AbortError' ?
         'Selection canceled. Folder unchanged.' : 'Cannot access folder. Try another folder or choose Download / ZIP.';
+      if(document.documentElement.lang==='vi')$('exportStatus').textContent=err.name==='AbortError'?'Đã hủy chọn. Thư mục vẫn giữ nguyên.':'Không truy cập được thư mục. Hãy chọn thư mục khác hoặc tải ZIP.';
+      NDT.toast($('exportStatus').textContent,{error:err.name!=='AbortError'});
     }
   };
   $('destination').value = supportsFolder ? NDT.read('destination','folder') : 'download';
@@ -149,4 +152,62 @@
     };
     document.head.append(script);
   });
+})();
+
+// Keep transient feedback separate from progress updates and persistent completion actions.
+(() => {
+  const t=(en,vi)=>document.documentElement.lang==='vi'?vi:en;
+  let dismiss;
+  NDT.dismissToast=()=>dismiss?.();
+  NDT.toast=(message,{error=false,complete=false,folder='',batch=false,download=false,panelId}={})=>{
+    NDT.dismissToast();
+    const panel=document.getElementById(panelId||(batch?'batchDialog':'exportDialog'));
+    const host=panel?.open?panel:document.querySelector('dialog[open]')||document.body;
+    const box=document.createElement('section');
+    const controller=new AbortController();
+    const remove=dismiss=()=>{
+      controller.abort();box.remove();
+      if(dismiss===remove)dismiss=null;
+    };
+    box.className='notice';
+    box.dataset.error=String(error);
+    box.setAttribute('role',error?'alert':'status');
+    const title=document.createElement('strong'),body=document.createElement('div');
+    title.textContent=error?t('Something went wrong','Có lỗi xảy ra'):download?t('Download requested','Đã yêu cầu tải xuống'):complete?t('Export complete','Xuất hoàn tất'):'NDT Watermark Studio';
+    body.textContent=message;
+    box.append(title,body);
+    const close=document.createElement('button');
+    close.textContent='×';close.className='dismiss';close.setAttribute('aria-label',t('Dismiss','Đóng'));
+    close.onclick=remove;
+    box.append(close);
+    if(folder){
+      const path=document.createElement('input');
+      path.readOnly=true;path.title=path.value=folder;path.onclick=()=>path.select();
+      path.setAttribute('aria-label',t('Output folder','Thư mục đích'));
+      box.append(path);
+      requestAnimationFrame(()=>path.scrollLeft=path.scrollWidth);
+    }
+    if(complete){
+      const actions=document.createElement('div');actions.className='line';
+      if(folder && NDT.invoke){
+        const open=document.createElement('button');
+        open.className='primary';open.textContent=t('Open folder','Mở thư mục đích');
+        open.onclick=async()=>{
+          open.disabled=true;
+          try{await NDT.invoke('open_output',{batch,expected:folder});}
+          catch(e){title.textContent=t('Cannot open folder','Không mở được thư mục');body.textContent=String(e);box.dataset.error='true';}
+          finally{open.disabled=false;}
+        };
+        actions.append(open);
+      }
+      const back=document.createElement('button');
+      back.textContent=t('Back to editor','Quay lại chỉnh sửa');
+      back.onclick=()=>{remove();if(panel?.open)panel.close();};
+      actions.append(back);box.append(actions);
+    }
+    host.append(box);
+    if(box.showPopover){box.popover='manual';box.showPopover();}
+    if(host!==document.body)host.addEventListener('close',remove,{once:true,signal:controller.signal});
+    if(!complete||download)setTimeout(remove,error?8000:4000);
+  };
 })();

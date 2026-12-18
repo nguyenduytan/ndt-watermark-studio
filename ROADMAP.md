@@ -1,15 +1,15 @@
 # NDT Watermark Studio
 
-## 1.0.0
+## 1.0.2
 
-- Web offline, GitHub Pages và Windows x64 dùng chung giao diện sáng/tối, tiếng Việt và tiếng Anh.
-- Canvas nhiều lớp, hiệu ứng, khung hình chính, QR, font tùy chỉnh, xem thử và cá nhân hóa theo khách hàng.
-- Thư viện, bộ thương hiệu, dự án .ndtwm, xuất thư mục hoặc ZIP, giữ cây thư mục, mẫu tên file.
-- Windows có thêm bộ xử lý PNG tĩnh chạy nền, SQLite, Resume kiểm tra nội dung, FFmpeg ngoài, CLI và Watch Folder.
+Includes the 1.0.1 local fixes and the consolidated editor and native batch upgrade. See [the workflow guide](desktop/README.md) for examples and supported formats.
 
-## Các bước tiếp theo
+Editor features include logo recovery, library search, adaptive watermarking, WebGL 2 effects, zoom and pan, CSV recipients, export profiles, multiple photo outputs, folder actions and failed-item retry.
 
-- Kiểm tra NVENC, QSV và AMF trên phần cứng thật. Thử nghiệm hiệu ứng GPU và đối chiếu kết quả với Canvas.
-- Mở rộng renderer native để áp dụng trực tiếp lớp động và biến theo từng file trên hàng loạt video.
-- Hoàn thiện bản dịch thông báo kỹ thuật, kiểm thử trên thêm trình duyệt và đánh giá bản macOS, Linux.
-- Đánh giá ký số bản Windows, đóng gói FFmpeg theo giấy phép tương ứng và cài web dạng PWA.
+Windows native jobs support multiple PNG overlays, per-track placement and timing, FFmpeg software encoding and compatible hardware encoders. The 1.0.2 hardware check covered NVENC on RTX 4070 Ti. Intel QSV and AMD AMF need separate hardware validation.
+
+## Next
+
+- Native rendering of editable text, video layers and animated keyframes for unattended folder jobs.
+- Cross-device benchmarks and testing for QSV and AMF.
+- Signed Windows builds, additional platforms and offline install from a hosted web app.

@@ -88,6 +88,7 @@
     $('status').textContent = message;
     $('exportStatus').textContent = message;
     $('status').dataset.error = error;
+    if(error || /^(Export canceled|Đã hủy xuất)/.test(message)) NDT.toast(message,{error});
   }
   function fail(error) {
     report(error?.name === 'AbortError' ? 'Export canceled.' : error?.message || String(error), error?.name !== 'AbortError');
@@ -110,7 +111,7 @@
     const file = entry ? entry.file.name : '';
     let hash = 2166136261;
     for (const char of JSON.stringify([client,project,file,entry?.file.size || 0,date])) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
-    return {client,project,file,date,proof:'WS-'+(hash>>>0).toString(36).toUpperCase().padStart(7,'0')};
+    return {...entry?.tags,width:entry?.width,height:entry?.height,extension:file.split('.').pop(),folder:entry?.file.folder||entry?.file.webkitRelativePath?.split('/').slice(0,-1).pop()||'',client,project,file,date,proof:'WS-'+(hash>>>0).toString(36).toUpperCase().padStart(7,'0')};
   }
 
   async function openAsset(file, kind, isSource = false) {
@@ -145,7 +146,7 @@
       });
       const width = el.videoWidth || el.naturalWidth, height = el.videoHeight || el.naturalHeight;
       if (!width || !height || (kind === 'video' && (!Number.isFinite(el.duration) || el.duration <= 0))) throw new Error(`No usable ${kind} track in ${file.name}.`);
-      const asset = {el,width,height,close};
+      const asset = {el,width,height,file,close};
       if (kind === 'video' && !isSource) {
         // Photos always use the first decoded frame. Video previews keep a
         // separate last-good frame so a seek can't make the layer disappear.
@@ -181,7 +182,9 @@
     try {
       const m = await openAsset(entry.file,entry.kind,true);
       if (request !== sourceRequest) { m.close(); return; }
-      state.media = m;
+      await metadata(entry,m);
+      if(request!==sourceRequest){m.close();return;}
+      state.media = m;NDT.view.reset();
       if (entry.kind === 'video') {
         for (const event of ['play','pause','ended','seeked','loadeddata','timeupdate']) m.el.addEventListener(event,schedule);
         $('scrub').max = m.el.duration;
@@ -268,7 +271,10 @@
     if (!l) return;
     const text = l.kind === 'text';
     $('textRow').hidden = !text; $('typography').hidden = !text; $('mediaRow').hidden = text;
-    $('mediaLabel').textContent = l.source ? l.mediaName : l.mediaName ? `Not linked: ${l.mediaName}` : 'No file linked';
+    const vi=document.documentElement.lang==='vi';
+    $('mediaLabel').dataset.linked=String(!!l.source);
+    $('replaceMedia').textContent=l.source ? (vi?'Thay file':'Replace media') : (vi?'Liên kết lại file':'Relink media');
+    $('mediaLabel').textContent=(l.source ? (vi?'Đã liên kết · ':'Linked · ') : (vi?'Chưa liên kết · ':'Not linked · '))+(l.mediaName||l.name);
     const orbitOk = isVideo();
     const orbitOption = [...$('layout').options].find(o => o.value === 'orbit');
     if (orbitOption) {
@@ -300,11 +306,20 @@
     if (kindOf(file) !== request.kind) throw new Error(`Choose a ${request.kind} file for this layer.`);
     const m = await openAsset(file,request.kind);
     if (state.busy) { m.close(); return; }
-    const existing = state.layers.find(l => l.id === request.id);
+    const matches=state.layers.filter(l=>!l.source && l.kind===request.kind && l.mediaName===file.name);
+    const existing = request.id===null ? (matches.includes(selected())?selected():matches.length===1?matches[0]:null)
+      : state.layers.find(l => l.id === request.id && l.kind===request.kind);
     if (request.id !== null && !existing) { m.close(); return; }
     const folder = {file,asset:m,source:m.el,mediaName:file.name};
-    if (existing) { releaseLayer(existing); Object.assign(existing,folder); persist(); refreshInspector(); paint(); }
+    if (existing) {
+      if(existing.name===stem(existing.mediaName).slice(0,60))existing.name=stem(file.name).slice(0,60);
+      releaseLayer(existing);
+      Object.assign(existing,folder);
+      state.selected=existing.id;
+      refreshLayers();refreshInspector();paint();
+    }
     else if (!addLayer(request.kind,{...folder,name:stem(file.name).slice(0,60)})) { m.close(); return; }
+    NDT.toast((document.documentElement.lang==='vi'?'Đã liên kết · ':'Linked · ')+file.name);
     report(`${file.name} linked.${request.kind === 'video' && !isVideo() ? ' Photos use the first frame; videos play the layer on a loop.' : ''}`);
   }
   function moveLayer(delta, target = null) {
@@ -454,14 +469,14 @@
       m.el.muted = false; m.el.volume = +$('volume').value/100;
     }
     syncPreviewVideos(t,running);
-    if (!m) { NDT.pro?.hideBox(); return; }
+    if (!m) { NDT.view?.transform();NDT.pro?.hideBox(); return; }
     const box = $('viewport');
     const scale = Math.min(Math.max(1,box.clientWidth-16)/m.width,Math.max(1,box.clientHeight-16)/m.height,1400/Math.max(m.width,m.height));
     const width = Math.max(1,Math.round(m.width*scale)), height = Math.max(1,Math.round(m.height*scale));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     const layers = state.compare ? [] : visibleLayers(source()?.overrides || state.layers,v);
     WMRender.draw(ctx,m.el,v ? layers.map(l => l.kind === 'video' ? {...l,source:l.asset?.preview} : l) : layers,t,vars);
-    NDT.pro?.paint();
+    NDT.view?.transform();NDT.pro?.paint();
     if (running) schedule();
   }
 
@@ -552,7 +567,7 @@
   // GPS, serial numbers, or an unwatermarked thumbnail; do not copy those.
   // Keep the encoder's color metadata: the canvas pixels are encoded in its
   // color space, not necessarily the source profile's color space.
-  function safeExif(src, offset) {
+  function safeExif(src, offset, fields) {
     if (src.length-offset < 8) return null;
     const d = new DataView(src.buffer,src.byteOffset+offset,src.length-offset);
     const order = d.getUint16(0), le = order === 0x4949;
@@ -572,6 +587,12 @@
       const value = src.slice(offset+at,offset+at+length);
       if (value.at(-1) === 0) tags.set(tag,value);
     }
+    if(fields){
+      const read=tag=>new TextDecoder().decode(tags.get(tag)?.slice(0,-1)).trim();
+      fields.make=read(0x010f);fields.model=read(0x0110);
+      fields.camera=[fields.make,fields.model].filter(Boolean).join(' ');
+      fields.artist=read(0x013b);fields.copyright=read(0x8298);
+    }
     if (!tags.size) return null;
     tags.set(0x0112,null); // Canvas already applies orientation.
     const values = [...tags].sort(([a],[b])=>a-b);
@@ -588,7 +609,15 @@
     });
     return bytes;
   }
-  function sourceExif(src) {
+  async function metadata(entry,m){
+    entry.width=m.width;entry.height=m.height;
+    if(entry.kind!=='image'||entry.safeExif)return entry.safeExif;
+    entry.tags={make:'',model:'',camera:'',copyright:'',artist:''};
+    const header=m.file||entry.file;
+    entry.safeExif=header.arrayBuffer().then(data=>sourceExif(new Uint8Array(data),entry.tags)).catch(()=>null);
+    return entry.safeExif;
+  }
+  function sourceExif(src,fields) {
     if (src[0] === 0xff && src[1] === 0xd8) {
       for(let i=2;i+4<=src.length;) {
         if (src[i++] !== 0xff) break;
@@ -598,7 +627,7 @@
         if (marker===1 || (marker>=0xd0 && marker<=0xd7)) continue;
         const length=src[i]*256+src[i+1], end=i+length;
         if (!(length>=2 && end<=src.length)) break;
-        if (marker===0xe1 && length>=8 && [69,120,105,102,0,0].every((v,k)=>src[i+2+k]===v)) return safeExif(src.subarray(i+8,end),0);
+        if (marker===0xe1 && length>=8 && [69,120,105,102,0,0].every((v,k)=>src[i+2+k]===v)) return safeExif(src.subarray(i+8,end),0,fields);
         i=end;
       }
     } else if ([137,80,78,71,13,10,26,10].every((v,k)=>src[k]===v)) {
@@ -607,7 +636,7 @@
         const length=d.getUint32(i), end=i+12+length;
         if(end>src.length) break;
         const type=d.getUint32(i+4);
-        if(type===0x65495866 && length<=65533) return safeExif(src.subarray(i+8,end-4),0);
+        if(type===0x65495866 && length<=65533) return safeExif(src.subarray(i+8,end-4),0,fields);
         if(type===0x49454e44) break;
         i=end;
       }
@@ -649,13 +678,51 @@
     return l;
   }
 
-  /* Settings survive a reload. Media files cannot be stored, so image and video
-     layers are restored with their geometry and remembered filename but need a
-     relink — exactly like a recipe. */
+  // Keep only image marks with the session. Never cache source photos or video.
   const STORE = NDT.demo ? 'ndt-demo-session' : 'wm-studio-v2';
+  let cacheDB, cachedFiles=[], cacheId='', revision=0;
+  async function logoStore(snapshot) {
+    cacheDB??=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('ndt-session-logos',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('sessions');
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+    const db=await cacheDB;
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('sessions',snapshot===undefined?'readonly':'readwrite');
+      const store=tx.objectStore('sessions');
+      const req=snapshot===undefined?store.get(STORE):snapshot?store.put(snapshot,STORE):store.delete(STORE);
+      tx.oncomplete=()=>resolve(req.result);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
+  function cacheLogos(){
+    if(!NDT.read("cacheLogos",true))return;
+    const files=state.layers.map(l=>l.kind==='image'?l.file:null);
+    if(files.length===cachedFiles.length&&files.every((f,i)=>f===cachedFiles[i]))return;
+    const hadCache=!!cacheId;
+    cachedFiles=files;
+    const version=++revision;
+    cacheId='';
+    if(!files.some(Boolean)){
+      if(hadCache)logoStore(null).catch(()=>{});
+      return;
+    }
+    const warn=()=>NDT.toast(document.documentElement.lang==='vi'?'Không lưu được logo cho lần mở sau. Hãy lưu dự án vào thư viện.':'Logo not cached for next session. Save your project in the library.',{error:true});
+    if(files.reduce((n,f)=>n+(f?.size||0),0)>24*1024*1024){
+      logoStore(null).catch(()=>{});warn();return;
+    }
+    const id=cacheId=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    // Copy bytes rather than storing references to files that can move on disk.
+    Promise.all(files.map(async f=>f?new File([await f.arrayBuffer()],f.name,{type:f.type}):null))
+      .then(copies=>version===revision?logoStore({id,files:copies}):null)
+      .catch(()=>{if(version===revision)warn();});
+  }
   let persistTimer = 0;
   function persist() {
     NDT.pro?.record();
+    cacheLogos();
     clearTimeout(persistTimer);
     persistTimer = setTimeout(flushSave,250);
   }
@@ -666,20 +733,38 @@
     try {
       localStorage.setItem(STORE, JSON.stringify({
         layers: state.layers.map(l => Object.fromEntries(recipeProps.map(k => [k,l[k]]))),
-        client: $('client').value, project: $('project').value
+        cacheId,client: $('client').value, project: $('project').value
       }));
     } catch { /* private mode or quota: persistence is optional */ }
   }
-  function restore() {
+  async function restore() {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return false; }
     if (!saved || !Array.isArray(saved.layers) || saved.layers.length > maxLayers) return false;
     let next;
     try { next = saved.layers.map(sanitizeLayer); } catch (e) { return false; }
+    if(!NDT.read('cacheLogos',true))logoStore(null).catch(()=>{});
+    else if(saved.cacheId){
+      const version=revision;
+      const snapshot=await logoStore().catch(()=>null);
+      if(snapshot?.id===saved.cacheId){
+        for(const [i,l] of next.entries()){
+          const file=snapshot.files[i];
+          if(l.kind!=='image'||!file||file.name!==l.mediaName)continue;
+          try{
+            const asset=await openAsset(file,'image');
+            Object.assign(l,{file,asset,source:asset.el});
+          }catch{ /* Keep the missing layer available for manual relinking. */ }
+        }
+        if(version!==revision){next.forEach(releaseLayer);return true;}
+        cacheId=saved.cacheId;
+        cachedFiles=next.map(l=>l.file);
+      }
+    }
     if (typeof saved.client === 'string') $('client').value = saved.client.slice(0,100);
     if (typeof saved.project === 'string') $('project').value = saved.project.slice(0,100);
     setLayers(next,false);
-    const missing = next.filter(l => l.kind !== 'text').length;
+    const missing = next.filter(l => l.kind !== 'text'&&!l.source).length;
     if (missing) report(`${next.length} layer${next.length === 1 ? '' : 's'} restored. Relink ${missing} media layer${missing === 1 ? '' : 's'} before exporting.`);
     else report(next.length ? 'Your layers were restored from last time.' : 'Your empty layer stack was restored.');
     return true;
@@ -688,6 +773,9 @@
      return to what a first-time visitor sees. The user's files are never
      touched; only the editor state and the localStorage copy are cleared. */
   function applyReset() {
+    ++revision;cachedFiles=[];cacheId='';
+    logoStore(null).catch(()=>{});
+    NDT.clearReport?.();
     state.sources = [];
     proofDate = null;
     state.compare = false;
@@ -789,10 +877,17 @@
     $('cancel').hidden = !state.busy; $('progress').hidden = !state.busy; $('exportSettings').disabled = !!state.busy;
     $('resetAll').disabled = !!state.busy;
   }
+  function checkLinks(list,entry) {
+    const missing=list.find(l=>l.visible && l.opacity>0 && l.kind!=='text' && !l.source);
+    if(!missing)return;
+    const vi=document.documentElement.lang==='vi';
+    const action=entry.overrides ? (vi?'Bỏ ghim ảnh rồi liên kết lại':'Unpin this photo and relink') : (vi?'Liên kết lại hoặc tắt lớp':'Relink or turn off layer');
+    throw new Error(entry.file.name+' · '+action+' “'+(missing.mediaName||missing.name)+'”.');
+  }
   function usableLayers(list, entry, vars) {
     const video = entry.kind === 'video';
     const layers = visibleLayers(list,video).filter(l => l.opacity > 0);
-    if (layers.some(l => l.kind !== 'text' && !l.source)) throw new Error('Relink or turn off missing media layers before exporting.');
+    checkLinks(layers,entry);
     if (video && layers.some(l => l.end != null && l.end <= l.start)) throw new Error('Each visible layer must disappear after it appears.');
     const marks = layers.filter(l => l.kind !== 'text' || WMRender.expand(l.text,vars).trim());
     if (!marks.length) throw new Error(`No visible ${video ? '' : 'photo '}watermark layer. Add a mark before exporting.`);
@@ -808,6 +903,7 @@
   }
   async function photoBlob(media, entry, settings, recipient, toFolder = false) {
     const {format,edge,quality,project,date,layers} = settings;
+    await metadata(entry,media);
     const vars = personVars(entry,recipient,project,date);
     const marks = usableLayers(entry.overrides || layers,entry,vars);
     const c = document.createElement('canvas'); Object.assign(c,dimensions(media,edge,false));
@@ -832,6 +928,7 @@
     return {format:formats().find(f => f.mime === $('format').value), edge:+$('edge').value, quality:+$('quality').value/100, client:$('client').value.trim(), project:$('project').value.trim(), date:proofDate ?? today(), layers:state.layers.map(l => ({...l})), fps:+$('fps').value,audio:$('audio').checked,preserveMetadata:$('preserveMeta').checked};
   }
   function startJob() {
+    NDT.dismissToast();
     const controller = new AbortController(); state.busy = controller;
     if (isVideo()) state.media?.el.pause();
     for (const l of state.layers) if (l.kind === 'video') l.source?.pause();
@@ -847,6 +944,7 @@
     if (!settings.format) throw new Error('No suitable output format in this browser.');
     const range = entry.kind === 'video' ? trimRange(m.el.duration) : null;
     if (range?.error) throw new Error(range.error);
+    checkLinks(entry.overrides||settings.layers,entry);
     const signal = startJob();
     report(`Exporting ${entry.file.name}…`);
     try {
@@ -866,6 +964,7 @@
       const name = outputName(entry,out.ext,1,settings.client);
       if (write) report('Saved ' + await write(out.blob,name));
       else { download(out.blob,name); report(`Download requested: ${name}`); }
+      NDT.toast(write?$('status').textContent:name,{complete:true,download:!write,folder:write?$('folderName').value:''});
     } finally { endJob(); }
   }
 
@@ -884,56 +983,90 @@
     const end = header(22); end.w(0,0x06054b50); end.u(8,entries.length); end.u(10,entries.length); end.w(12,dirSize); end.w(16,offset);
     return new Blob([...body,...central,end.b],{type:'application/zip'});
   }
-  function validateRecipients(photos,recipients,settings) {
-    if(recipients.length<2)return;
+  function validateRecipients(photos,multiple,settings) {
+    if(!multiple)return;
     for(const entry of photos) {
       const stack=entry.overrides || settings.layers;
       if(!stack.some(l=>l.visible && l.opacity>0 && l.kind==='text' && /\{(?:client|proof)\}/.test(l.text)))
         throw new Error(entry.file.name + ': add a visible {client} or {proof} token before exporting to multiple recipients.');
     }
   }
-  async function exportBatch() {
-    if (state.busy || isVideo()) return;
-    const photos = state.sources.filter(e => e.kind === 'image'), settings = opts();
-    if (!photos.length || !settings.format) throw new Error('Add photos before exporting a batch.');
-    const roster = [...new Set($('recipients').value.split(/\r?\n/).map(p => p.trim().slice(0,100)).filter(Boolean))];
-    const recipients = roster.length ? roster : [settings.client];
-    const total = photos.length*recipients.length;
-    if (total > caps.outputs) throw new Error(`Batch limit: ${caps.outputs} outputs.`);
-    validateRecipients(photos,recipients,settings);
-    const signal = startJob(), entries = [];
-    let bytes = 0, completed = 0;
-    try {
-      const write = await chooseWriter(), used = new Set();
-      if (!write && total > 65535) throw new Error('Use a folder for more than 65535 files.');
-      for (const [i,entry] of photos.entries()) {
-        abortCheck(signal);
-        const m = await openAsset(entry.file,'image');
-        try {
-          for (const [j,recipient] of recipients.entries()) {
-            abortCheck(signal);
-            report(`Creating proof ${completed+1}/${total}…`);
-            const out = await photoBlob(m,entry,settings,recipient,!!write);
-            abortCheck(signal);
-            const label = roster.length ? `${j+1}-${safe(recipient)}` : '';
-            const name = outputName(entry,out.ext,i+1,recipient);
-            const folder=entry.file.folder || entry.file.webkitRelativePath?.split('/').slice(1,-1).join('/');
-            const prefix=$('preserveTree').checked && folder ? folder+'/' : '';
-            if (write) await write(out.blob, prefix+(label ? label + '-' + name : name));
-            else {
-              checkZip(bytes += out.blob.size);
-              const path = NDT.unique(prefix+(label ? label + '/' + name : name), used);
-              entries.push({name:path,data:new Uint8Array(await out.blob.arrayBuffer())});
-            }
-            $('progress').value = ++completed/total;
-            await new Promise(resolve => setTimeout(resolve,0));
+  async function exportBatch(retry) {
+    if(state.busy||isVideo())return;
+    const photos=state.sources.filter(e=>e.kind==='image'),settings=opts();
+    if(!photos.length||!settings.format)throw Error('Add photos before exporting a batch.');
+    const roster=[...new Set($('recipients').value.split(/\r?\n/).map(s=>s.trim().slice(0,100)).filter(Boolean))];
+    const recipients=roster.length?roster:[settings.client];
+    const profiles=[{folder:''},...NDT.center.variants()];
+    const tasks=[];
+    if(retry){
+      for(const r of retry){
+        if(!photos.includes(r.entry))throw Error('Source list changed. Start a new export.');
+        tasks.push({...r,error:'',finished:false,path:''});
+      }
+    }else{
+      if(photos.length*recipients.length*profiles.length>caps.outputs)throw Error('Batch limit: '+caps.outputs+' outputs.');
+      for(const [i,entry] of photos.entries())for(const [j,recipient] of recipients.entries())for(const profile of profiles){
+        tasks.push({entry,i,recipient,profile,slot:tasks.length,label:roster.length?(j+1)+'-'+safe(recipient):'',multi:roster.length>1});
+      }
+    }
+    const selectedPhotos=[...new Set(tasks.map(r=>r.entry))];
+    for(const entry of selectedPhotos){
+      checkLinks(entry.overrides||settings.layers,entry);
+      usableLayers(entry.overrides||settings.layers,entry,personVars(entry,tasks[0].recipient));
+    }
+    validateRecipients(selectedPhotos,tasks.some(r=>r.multi),settings);
+    const signal=startJob(),entries=[],used=new Set();
+    let bytes=0,completed=0,media,active,started=false;
+    const tree=$('preserveTree').checked;
+    try{
+      const write=await chooseWriter();
+      if(!write&&tasks.length>65535)throw Error('Choose folder export.');
+      NDT.center.begin(tasks,retry);started=true;
+      for(const task of tasks){
+        await NDT.center.wait(signal);abortCheck(signal);
+        const {entry,i,recipient,profile,label}=task;
+        report('Creating proof '+(completed+1)+'/'+tasks.length+'…');
+        try{
+          if(active!==entry){
+            media?.close();media=null;active=null;
+            media=await openAsset(entry.file,'image');active=entry;
           }
-        } finally { m.close(); }
+          const out=await photoBlob(media,entry,{...settings,...profile},recipient,!!write);
+          abortCheck(signal);
+          const name=profile.pattern?NDT.filename(profile.pattern,entry.file.name,out.ext,i+1,recipient):outputName(entry,out.ext,i+1,recipient);
+          const folder=entry.file.folder||entry.file.webkitRelativePath?.split('/').slice(1,-1).join('/');
+          const prefix=profile.folder+(tree&&folder?folder+'/':'');
+          if(write){
+            const actual=await write(out.blob,prefix+(label?label+'-':'')+name);
+            task.path=prefix+actual;
+          }else{
+            checkZip(bytes+out.blob.size);
+            task.path=NDT.unique(prefix+(label?label+'/':'')+name,used);
+            entries.push({name:task.path,data:new Uint8Array(await out.blob.arrayBuffer())});
+            bytes+=out.blob.size;
+          }
+        }catch(e){
+          abortCheck(signal);
+          task.error=e.message||String(e);
+          if(task.error.startsWith('ZIP exceeds'))throw e;
+        }
+        task.finished=true;
+        $('progress').value=++completed/tasks.length;
+        if(completed%10===1||task.error)NDT.center.update(false);
+        await new Promise(resolve=>setTimeout(resolve,0));
       }
       abortCheck(signal);
-      if (write) { report(`Saved ${completed} photos to folder.`); return; }
-      download(zip(entries),'watermark-proofs.zip'); report(`ZIP download requested: ${entries.length} proof${entries.length === 1 ? '' : 's'}.`);
-    } finally { endJob(); }
+      const failed=NDT.center.update(true),ok=completed-failed;
+      if(!write&&entries.length)download(zip(entries),'watermark-proofs.zip');
+      const vi=document.documentElement.lang==='vi';
+      const message=failed?ok+(vi?' đã tạo · ':' ready · ')+failed+(vi?' lỗi. Xem Trung tâm xuất.':' failed. See Export center.'):
+        write?'Saved '+ok+' photos to folder.':(vi?'Đang tải ZIP · ':'ZIP download requested · ')+ok;
+      report(message);
+      NDT.toast($('status').textContent,{complete:true,error:!!failed,folder:write?$('folderName').value:'',download:!write&&!failed});
+    }finally{
+      media?.close();if(started)NDT.center.update(true);endJob();
+    }
   }
 
   listen('sourceDrop','click',()=>$('sourceInput').click());
@@ -979,7 +1112,7 @@
       .then(family => { $('fontName').textContent = family + ' · saved on this device'; report(`Font “${family}” loaded.`); })
       .catch(err => fail(err));
   });
-  listen('sourceClear','click',()=>{ state.sources=[]; void switchSource(-1); report('Sources cleared. Layers kept.'); });
+  listen('sourceClear','click',()=>{ NDT.clearReport();state.sources=[]; void switchSource(-1); report('Sources cleared. Layers kept.'); });
   for (const event of ['dragenter','dragover','dragleave','drop']) document.addEventListener(event,e=>{
     if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault(); $('sourceDrop').classList.toggle('hot',event === 'dragenter' || event === 'dragover');
@@ -1125,7 +1258,7 @@
     for(const input of inputs) next.push(await mediaFile(input));
     assertIdle();
     if(request!==sourceRequest) throw new Error('The source changed while loading media.');
-    state.sources=next;
+    NDT.clearReport();state.sources=next;
     const pending=switchSource(0), version=sourceRequest;
     await pending;
     if(version!==sourceRequest) throw new Error('The source changed while decoding media.');
@@ -1267,7 +1400,8 @@
       date: options.date ?? proofDate ?? today(),
       layers: state.layers.map(l => ({...l}))
     };
-    validateRecipients(photos,recipients,settings);
+    for(const photo of photos)checkLinks(photo.overrides||settings.layers,photo);
+    validateRecipients(photos,recipients.length>1,settings);
     const signal=startJob(), entries=[];
     let bytes=0;
     try {
@@ -1299,7 +1433,7 @@
     getState: () => ({
       source: source() ? {name: source().file.name, kind: source().kind, width: state.media?.width ?? null, height: state.media?.height ?? null} : null,
       layers: state.layers.map(l => ({
-        id: l.id, kind: l.kind, name: l.name, visible: l.visible, text: l.text,
+        id: l.id, kind: l.kind, name: l.name, mediaName:l.mediaName, linked:l.kind==='text'||!!l.source, visible: l.visible, text: l.text,
         layout: l.layout, x: l.x, y: l.y, size: l.size, opacity: l.opacity, angle: l.angle,
         start: l.start, end: l.end, blend: l.blend, plate: l.plate
       })),
@@ -1328,16 +1462,16 @@
       methods: ['load', 'loadMany', 'linkLayer', 'getState', 'setLayers', 'addLayer', 'removeLayer', 'applyPreset', 'setProof', 'exportImage', 'exportVideo', 'exportBatch', 'reset', 'loadFont', 'listFonts', 'ready'],
       layerFields: recipeProps.concat(['kind']),
       layout: ['anchor', 'tile', 'orbit'],
-      tokens: ['client', 'project', 'file', 'date', 'proof']
+      tokens: ['client','project','file','date','proof','camera','make','model','artist','copyright','width','height','folder','extension']
     })
   });
   window.WatermarkStudio = Object.freeze(api);
 
   if (!window.WMRender || !window.WMVideo) { report('The editor files are incomplete. Unzip all files and reopen index.html.',true); return; }
-  if (NDT.initPro) NDT.pro=NDT.initPro({state,selected,source,openAsset,attach,refreshInspector,refreshLayers,paint,schedule,report,recipeProps,persist,personVars,isVideo,sanitizeLayer,setLayers,download,usableLayers,switchSource,visibleLayers});
+  if (NDT.initPro) NDT.pro=NDT.initPro({state,selected,source,openAsset,attach,metadata,exportBatch,imageFormats,refreshInspector,refreshLayers,paint,schedule,report,recipeProps,persist,personVars,isVideo,sanitizeLayer,setLayers,download,usableLayers,switchSource,visibleLayers});
   (async () => {
     await restoreFonts();                       // custom families must exist before layers resolve
-    if (!restore()) setLayers(looks.proof(),false);
+    if (!await restore()) setLayers(looks.proof(),false);
     refreshSources(); refreshExport(true);
     apiReadyResolve(window.WatermarkStudio);
     window.dispatchEvent(new CustomEvent('watermarkstudio:ready'));

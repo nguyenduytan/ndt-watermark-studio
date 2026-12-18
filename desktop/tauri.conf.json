@@ -1,7 +1,7 @@
 {
   "productName": "NDT Watermark Studio",
   "identifier": "com.nguyenduytan.ndtwatermark",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,

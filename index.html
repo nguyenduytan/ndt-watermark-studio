@@ -12,17 +12,18 @@
 <link rel="stylesheet" href="ndt.css">
 <script src="config.js?v=c342f9f" defer></script>
 <script src="output.js" defer></script>
-<link rel="stylesheet" href="pro.css">
+<link rel="stylesheet" href="pro.css?v=102">
 <script defer src="vendor/qrcode.js"></script>
 <script defer src="vendor/qrcode_UTF8.js"></script>
-<script defer src="effects.js"></script>
-<script defer src="library.js"></script>
-<script defer src="pro.js"></script>
+<script defer src="effects.js?v=102"></script>
+<script defer src="library.js?v=102"></script>
+<script defer src="advanced.js?v=102"></script>
+<script defer src="pro.js?v=102"></script>
 
-<script src="workspace.js" defer></script>
-<script src="renderer.js?v=4" defer></script>
+<script src="workspace.js?v=2" defer></script>
+<script src="renderer.js?v=102" defer></script>
 <script src="video-export.js?v=3" defer></script>
-<script src="studio.js?v=16" defer></script>
+<script src="studio.js?v=102" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -34,7 +35,7 @@
   "description": "Free, offline browser photo and video watermark editor with text, image, and animated video layers, tiled or orbiting placement, and per-recipient client proofs with visible reference codes. Exposes a browser JavaScript API for automation by AI agents.",
   "isAccessibleForFree": true,
   "license": "https://opensource.org/licenses/MIT",
-  "softwareVersion": "preview",
+  "softwareVersion": "1.0.2",
   "featureList": [
     "Photo and video watermarking with no upload",
     "Text, image, and animated video watermark layers",
@@ -94,9 +95,9 @@
     <p class="muted stagehint" id="hint">Select a layer, then drag on the preview to position it in Anchor mode.</p>
     <section class="card proofcard">
       <div class="section-title"><h2>Proof Studio <span class="help"><button type="button" class="help-trigger" aria-label="Help: Personalize a proof" aria-describedby="help-proof">?</button><span id="help-proof" class="help-tip" role="tooltip" hidden><strong>Personalize a proof</strong><span>Type {client} or {proof} into a text layer. The app substitutes the recipient’s name or a visible reference code.</span><span>For a photo batch, enter one recipient per line and click Download proof ZIP.</span></span></span></h2><span class="badge">Personalized</span></div>
-      <p class="muted">Add <code>{client}</code>, <code>{project}</code>, <code>{file}</code>, <code>{date}</code> or <code>{proof}</code> to a text layer. Each recipient gets a distinct visible proof label.</p>
+      <p class="muted">Add <code>{client}</code>, <code>{project}</code>, <code>{file}</code>, <code>{date}</code> or <code>{proof}</code>, <code>{camera}</code>, <code>{artist}</code>, <code>{copyright}</code>, <code>{width}</code>, <code>{height}</code>, <code>{folder}</code> to a text layer. Each recipient gets a distinct visible proof label.</p>
       <div class="pair"><label>Client / recipient <input type="text" id="client" maxlength="100" placeholder="e.g. Jamie"></label><label>Project <input type="text" id="project" maxlength="100" placeholder="e.g. Family portraits"></label></div>
-      <details id="recipientDetails"><summary>Photo batch · multiple recipients</summary><label>One recipient per line <textarea id="recipients" rows="3" maxlength="4000" placeholder="Jamie&#10;Morgan"></textarea></label><p class="muted">Export one ZIP with a copy per photo and recipient. Add a visible <code>{client}</code> or <code>{proof}</code> token so the copies differ.</p></details>
+      <details id="recipientDetails"><summary>Photo batch · multiple recipients</summary><label>One recipient per line <textarea id="recipients" rows="3" maxlength="1010000" placeholder="Jamie&#10;Morgan"></textarea></label><p class="muted">Export one ZIP with a copy per photo and recipient. Add a visible <code>{client}</code> or <code>{proof}</code> token so the copies differ.</p></details>
     </section>
   </section>
   <aside class="stack" aria-label="Layer properties and export">

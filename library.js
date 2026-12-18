@@ -78,10 +78,58 @@ NDT.library = function(editor,vi){
     }
     dialog.close();report(key);
   }
+  const favorites=new Set(NDT.read('stars',[]));
+  const tools=document.createElement('section');tools.id='assetTools';
+  $('records').before(tools);
+  tools.innerHTML='<input id="assetSearch" type="search" placeholder="'+t('Search library','Tìm trong thư viện')+'"><div class="line"><button id="imagesIn">+ '+t('Images','Ảnh')+'</button><button id="albumIn">+ '+t('Folder','Thư mục')+'</button><button id="stars">★</button><button id="repair"></button></div><input type="file" hidden multiple accept="image/*" id="assetsIn"><input type="file" multiple hidden webkitdirectory id="assetFolder">';
+  const missing=()=>state.layers.filter(l=>l.kind!=='text'&&!l.source);
+  let onlyStars=false,repair=false,version=0;
+  function count(){
+    $('repair').textContent=t('Relink','Liên kết lại')+' ('+missing().length+')';
+    $('repair').disabled=!missing().length||state.busy;
+  }
+  $('imagesIn').onclick=()=>{repair=false;$('assetsIn').click();};
+  $('albumIn').onclick=()=>{repair=false;$('assetFolder').click();};
+  $('repair').onclick=()=>{repair=true;$('assetFolder').click();};
+  $('stars').title=t('Favorites','Yêu thích');
+  $('stars').onclick=()=>{onlyStars=!onlyStars;$('stars').setAttribute('aria-pressed',String(onlyStars));list().catch(error);};
+  $('assetSearch').oninput=()=>list().catch(error);
+  $('assetsIn').onchange=$('assetFolder').onchange=async e=>{
+    const files=Array.from(e.target.files);e.target.value='';
+    if(!files.length||state.busy)return;
+    const fixing=repair;
+    try{
+      let n=0;
+      if(fixing){
+        for(const layer of missing()){
+          const found=files.filter(f=>f.name===layer.mediaName);
+          if(found.length!==1)continue;
+          await attach(found[0],{kind:layer.kind,id:layer.id});n++;
+        }
+        $('libStatus').textContent=n+t(' relinked · ',' đã nối · ')+missing().length+t(' missing or ambiguous',' thiếu hoặc trùng tên');
+      }else{
+        const keys=new Set(await storage('list'));
+        for(const f of files){
+          const key='Asset / '+f.name;
+          if(!f.type.startsWith('image/')||keys.has(key)||f.size>24*1024*1024)continue;
+          try{(await openAsset(f,'image')).close();}catch{continue;}
+          const raw={kind:'image',name:f.name.slice(0,60),mediaName:f.name,data:await toURL(f)};
+          await storage('save',key,JSON.stringify({type:'Asset',layers:[raw]}));
+          keys.add(key);n++;$('libStatus').textContent=n+' / '+files.length;
+        }
+        $('libStatus').textContent=n+t(' added · ',' đã thêm · ')+(files.length-n)+t(' skipped',' bỏ qua');
+      }
+    }catch(e){error(e);}
+    finally{list().catch(error);}
+  };
   async function list(){
+    const id=++version;count();
     const keys=await storage('list');
+    if(id!==version)return;
+    const term=$('assetSearch').value.toLowerCase();
     $('records').replaceChildren();
     for(const key of keys){
+      if(!key.toLowerCase().includes(term)||(onlyStars&&!favorites.has(key)))continue;
       const row=document.createElement('div');row.className='line';
       const open=document.createElement('button');open.textContent=key;
       open.onclick=()=>load(key).catch(error);
@@ -96,7 +144,35 @@ NDT.library = function(editor,vi){
           editor.download(file,key.replace(/[^\p{L}\p{N} _-]/gu,'_')+'.ndtwm');
         }catch(e){error(e);}
       };
-      row.append(open,save,remove);$('records').append(row);
+      const star=document.createElement('button');star.className='favorite';star.textContent='★';star.title=t('Favorite','Yêu thích');
+      star.setAttribute('aria-pressed',String(favorites.has(key)));
+      star.onclick=()=>{if(favorites.has(key))favorites.delete(key);else favorites.add(key);NDT.save('stars',[...favorites]);list().catch(error);};
+      if(key.startsWith('Asset / ')){
+        const img=document.createElement('img');img.className='assetPreview';img.alt='';img.loading='lazy';
+        row.append(img);open.className='assetName';
+        const observer=new IntersectionObserver(async entries=>{
+          if(!entries[0].isIntersecting)return;
+          observer.disconnect();
+          try{
+            const raw=JSON.parse(await storage('get',key)).layers[0];
+            if(raw.data?.startsWith('data:image/')){
+              img.src=raw.data;
+              if(selected()?.kind==='image'){
+                const replace=document.createElement('button');replace.textContent='↺';replace.title=t('Replace selected logo','Thay logo đang chọn');
+                replace.onclick=async()=>{
+                  try{
+                    const file=new File([Uint8Array.from(atob(raw.data.split(',')[1]),c=>c.charCodeAt(0))],raw.mediaName,{type:raw.data.slice(5,raw.data.indexOf(';'))});
+                    await attach(file,{kind:'image',id:selected().id});dialog.close();
+                  }catch(e){error(e);}
+                };
+                row.insertBefore(replace,save);
+              }
+            }else img.remove();
+          }catch{img.remove();}
+        });
+        observer.observe(img);
+      }
+      row.append(open,save,star,remove);$('records').append(row);
     }
   }
   $('saveRecord').onclick=async()=>{

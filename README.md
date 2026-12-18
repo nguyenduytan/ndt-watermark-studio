@@ -6,12 +6,19 @@ Offline photo and video watermarking for Windows and the web. Edit layered marks
 
 ![NDT Watermark Studio with sample photos and a layered proof](docs/studio.png)
 
+## What's new in 1.0.2
+
+- Import logo folders, filter favorites, and reconnect missing media by unique filename.
+- Pan with Space and drag, zoom with the wheel, and toggle safe margins. Adaptive marks adjust placement, contrast and opacity. WebGL 2 accelerates gradients, tint and alpha outlines with Canvas fallback.
+- Import CSV recipients, choose extra photo profiles and retry failed items from Export Center. Download a CSV report for your records.
+- Use Windows Batch for multiple PNG layers and timed overlays. The CLI accepts additional `--logo` arguments and `[[tracks]]` in TOML. The editor handles live text variables and keyframe animation.
+
 ## Choose a workflow
 
 | Workflow | Use it for | Output |
 |---|---|---|
 | Editor on desktop or web | Text, transparent logos, QR codes, video overlays, client variables, per-photo overrides | Single photo or video, photo ZIP or folder |
-| Windows Batch | Static PNG logo or flattened canvas overlay across a folder tree | Parallel photo processing or sequential MP4 encoding with resume |
+| Windows Batch | Up to 16 PNG layers with individual position, size, opacity and video in/out points | Parallel photo processing or sequential MP4 encoding with resume |
 | Windows CLI | Repeatable jobs, watched folders, TOML options | Same engine as Batch |
 
 **Windows x64** requires WebView2 Runtime. Extract the portable ZIP to a writable folder, or run Setup and choose a parent directory. Run `NDT Watermark Studio.exe`. Both packages are unsigned. For native video jobs, supply a compatible [FFmpeg](https://ffmpeg.org/download.html) 8+ build with libx264 and AAC beside the executable. FFmpeg is distributed separately.

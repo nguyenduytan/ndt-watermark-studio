@@ -53,6 +53,7 @@ NDT.initPro = editor => {
        try{
          const c=document.createElement('canvas'),s=360/Math.max(m.width,m.height);
          c.width=Math.max(1,Math.round(m.width*s));c.height=Math.max(1,Math.round(m.height*s));
+         await editor.metadata(entry,m);
          WMRender.draw(c.getContext('2d'),m.el,editor.visibleLayers(entry.overrides||state.layers,false),0,personVars(entry));b.prepend(c);
        }finally{m.close();}
      }catch{b.disabled=true;}
@@ -117,10 +118,11 @@ NDT.initPro = editor => {
  }
  const group=(parent,label)=>{const el=make('section','setting',parent);make('strong','',el).textContent=label;return make('div','fieldGrid',el);};
  let g=group(main,t('Adaptive layout','Bố cục thông minh'));
- for(const [key,en,vn] of [['smart','Contrast','Tương phản'],['autoPlace','Position','Vị trí'],['corners','4 corners','4 góc'],['grid','Even tiles','Lưới đều']])control(g,key,t(en,vn),'checkbox');
+ for(const [key,en,vn] of [['adaptive','Adaptive','Thích ứng'],['smart','Contrast','Tương phản'],['autoPlace','Position','Vị trí'],['corners','4 corners','4 góc'],['grid','Even tiles','Lưới đều']])control(g,key,t(en,vn),'checkbox');
  const pin=button(main,'pin',t('Pin settings to this photo','Ghim cho ảnh này'),()=>{
    const e=source();if(!e||state.busy)return;
    if(e.overrides)delete e.overrides;
+   else if(state.layers.some(l=>l.visible && l.opacity>0 && l.kind!=='text' && !l.source))return report(t('Relink missing media before pinning.','Liên kết lại tư liệu còn thiếu trước khi ghim.'),true);
    else e.overrides=state.layers.map(l=>{
      if(l.kind==='text'||!l.source)return {...l};
      const src=l.asset?.poster||l.source;
@@ -224,8 +226,9 @@ NDT.initPro = editor => {
  });
  window.addEventListener('watermarkstudio:ready',capture);
  const status=$('status');new MutationObserver(()=>status.title=status.textContent).observe(status,{childList:true});
- status.onclick=()=>alert(status.textContent);
+ status.onclick=()=>NDT.toast(status.textContent,{error:status.dataset.error==='true'});
  if(NDT.invoke)NDT.nativePanel(editor,tools,vi);
+ NDT.advanced(editor,vi);
  if(vi)NDT.translate();
  return {record,hideBox(){box.hidden=true;},refresh(){
    const l=selected();if(!l){box.hidden=true;return;}
@@ -249,7 +252,7 @@ NDT.nativePanel=(editor,tools,vi)=>{
  const t=(a,b)=>vi?b:a,$=id=>document.getElementById(id);
  const dialog=document.createElement('dialog');dialog.id='batchDialog';
  dialog.innerHTML='<form method="dialog"><button class="close">×</button></form><h2>'+t('Background batch','Xử lý nền')+'</h2>'+
- '<p>'+t('Choose a source folder, a separate output folder, then a PNG logo. The batch runs separately from the canvas.','Chọn thư mục nguồn, thư mục đích khác nguồn, sau đó chọn logo PNG. Tác vụ chạy độc lập với canvas.')+'</p>'+
+ '<p>'+t('Select PNG layers first for individual controls, or pick logos after the folders. X/Y span the available space. Times are in seconds.','Chọn lớp PNG trước để chỉnh từng logo, hoặc chọn sau khi chọn thư mục. X/Y theo phần trăm khoảng trống. Thời gian tính bằng giây.')+'</p>'+
  '<label>'+t('Media','Tư liệu')+'<select id="jobKind"><option value="photo">'+t('Photos · JPEG / PNG','Ảnh · JPEG / PNG')+'</option><option value="video">Video · MP4 / FFmpeg</option></select></label>'+
  '<label id="encoderRow" hidden>H.264<select id="encoder"><option value="libx264">CPU</option><option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_qsv">Intel QSV</option><option value="h264_amf">AMD AMF</option></select></label>'+
  '<div class="pair"><label>'+t('Logo width %','Rộng logo %')+'<input id="stampWidth" type="number" min="1" max="95" value="20"></label><label>'+t('JPEG quality','Chất lượng JPEG')+'<input id="jobQuality" type="number" min="1" max="100" value="92"></label></div>'+
@@ -263,7 +266,7 @@ NDT.nativePanel=(editor,tools,vi)=>{
  document.body.append(dialog);
  const open=document.createElement('button');open.id='jobs';tools.append(open);
  const label=t('Batch','Chạy lô');open.textContent=label;open.onclick=()=>dialog.showModal();
- $('jobKind').onchange=()=>{$('encoderRow').hidden=$('jobKind').value!=='video';};
+ $('jobKind').onchange=()=>{$('encoderRow').hidden=$('jobKind').value!=='video';for(const el of dialog.querySelectorAll('.videoTime'))el.hidden=$('encoderRow').hidden;};
  const info=$('jobStatus');
  $('saveStamp').onclick=async()=>{
    try{
@@ -273,7 +276,7 @@ NDT.nativePanel=(editor,tools,vi)=>{
      WMRender.draw(c.getContext('2d'),null,editor.visibleLayers(editor.source()?.overrides||editor.state.layers,false),0,editor.personVars(editor.source()));
      const blob=await new Promise(ok=>c.toBlob(ok));
      if(!blob)throw Error('PNG failed');
-     await NDT.pickFolder();const write=await NDT.destination();info.textContent=await write(blob,'NDT-overlay.png');
+     await NDT.pickFolder();const write=await NDT.destination();info.textContent=await write(blob,'NDT-overlay.png');NDT.toast(info.textContent,{complete:true,folder:$('folderName').value,panelId:'batchDialog'});
    }catch(e){info.textContent=String(e);}
  };
  let paused=false;
@@ -285,17 +288,32 @@ NDT.nativePanel=(editor,tools,vi)=>{
  const control=action=>NDT.invoke('job_status',{action}).then(status);
  $('pauseNative').onclick=()=>{paused=!paused;$('pauseNative').textContent=paused?t('Resume','Tiếp tục'):t('Pause','Tạm dừng');control(paused?'pause':'resume');};
  $('stopNative').onclick=()=>control('stop');
- $('startNative').onclick=async()=>{
-   if([...dialog.querySelectorAll('input[type=number]')].some(el=>!el.value||!el.reportValidity()))return;
-   const opts={recursive:$('jobRecursive').checked,pattern:$('jobPattern').value,workers:+$('workers').value,memory:+$('budget').value,quality:+$('jobQuality').value,width:+$('stampWidth').value,full:$('jobFull').checked,resume:$('jobResume').checked,encoder:$('encoder').value,video:$('jobKind').value==='video'};
-   $('startNative').disabled=true;info.textContent=t('Choose folders…','Chọn thư mục…');
+ const retry=document.createElement('button');
+ retry.hidden=true;retry.id='retryNative';retry.textContent=t('Retry failed','Thử lại file lỗi');
+ $('stopNative').after(retry);
+ $('startNative').onclick=()=>run(false);
+ retry.onclick=()=>run(true);
+ async function run(retrying){
+   if(!retrying&&[...dialog.querySelectorAll('input[type=number]')].some(el=>!el.value||!el.reportValidity()))return;
+   const tracks=NDT.tracks();
+   if(!retrying&&$('jobKind').value==='video'&&tracks.some(t=>t.end&&t.end<=t.start))return NDT.toast(t('End must be after start','Thời điểm kết thúc phải sau thời điểm bắt đầu'),{error:true});
+   const opts={tracks,recursive:$('jobRecursive').checked,pattern:$('jobPattern').value,workers:+$('workers').value,memory:+$('budget').value,quality:+$('jobQuality').value,width:+$('stampWidth').value,full:$('jobFull').checked,resume:$('jobResume').checked,encoder:$('encoder').value,video:$('jobKind').value==='video'};
+   NDT.dismissToast();
+   retry.disabled=$('startNative').disabled=true;info.textContent=retrying?t('Retrying…','Đang thử lại…'):t('Choose folders…','Chọn thư mục…');
    const timer=setInterval(async()=>{
      const s=await NDT.invoke('job_status',{action:'poll'});
      if(s.running){status(s);$('stopNative').disabled=$('pauseNative').disabled=false;}
    },400);
-   try{status(await NDT.invoke('start_job',{opts}));}
-   catch(e){info.textContent=String(e);}
-   finally{clearInterval(timer);open.textContent=label;$('startNative').disabled=false;$('stopNative').disabled=$('pauseNative').disabled=true;paused=false;$('pauseNative').textContent=t('Pause','Tạm dừng');}
+   try{
+     const [s,folder]=await NDT.invoke('start_job',{opts,retry:retrying});
+     retry.hidden=!s.errors.length;
+     status(s);
+     const stopped=s.done+s.skipped+s.errors.length<s.total;
+     if(stopped)info.textContent=t('Stopped · ','Đã dừng · ')+info.textContent;
+     NDT.toast(info.textContent.split('\n')[0],{batch:true,folder,complete:true,error:stopped||!!s.errors.length});
+   }
+   catch(e){info.textContent=String(e);NDT.toast(String(e),{error:String(e)!=='Canceled'});}
+   finally{clearInterval(timer);open.textContent=label;retry.disabled=$('startNative').disabled=false;$('stopNative').disabled=$('pauseNative').disabled=true;paused=false;$('pauseNative').textContent=t('Pause','Tạm dừng');}
  };
 };
 
