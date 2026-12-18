@@ -68,7 +68,7 @@ const assert=require('node:assert/strict');
  console.log('Batch',result);
  assert.equal(result[0],501);
  assert(result[1]>0);
- await p.route('https://studio.test/config.js',r=>r.fulfill({
+ await p.route('https://studio.test/config.js*',r=>r.fulfill({
    contentType:'application/javascript',
    body:require('fs').readFileSync('config.js','utf8').replace("'personal'","'public'")
  }));
