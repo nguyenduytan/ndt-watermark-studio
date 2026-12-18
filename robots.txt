@@ -1,0 +1,38 @@
+# Watermark Studio — free for anyone, including AI agents.
+# Project-path copy for reference. Crawlers look for policy at the host root.
+User-agent: *
+Allow: /
+
+# Named AI crawlers, allowed explicitly so no operator assumes otherwise.
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+# Machine-readable entry points for agents
+#   /ndt-watermark-studio/llms.txt      capability + API summary
+#   /ndt-watermark-studio/AGENTS.md     integration notes
+#   /ndt-watermark-studio/sitemap.xml   canonical URLs
+Sitemap: https://nguyenduytan.github.io/ndt-watermark-studio/sitemap.xml

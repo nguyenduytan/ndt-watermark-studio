@@ -1,0 +1,11 @@
+# CLI defaults, change with --config job.toml
+workers = 2
+memory = 2048
+width = 20
+quality = 92
+resume = true
+video = false
+full = false
+encoder = "libx264"
+recursive = false
+pattern = "{filename}_NDT"

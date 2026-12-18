@@ -1,0 +1,24 @@
+# NDT Watermark Studio
+
+> Free, MIT-licensed browser editor for watermarking photos and videos. It supports text, image, and animated video layers plus visible, recipient-specific client proofs. Local media stays on-device; no account, upload backend, or API key.
+
+- [Web editor](https://nguyenduytan.github.io/ndt-watermark-studio/)
+- [Source repository](https://github.com/nguyenduytan/ndt-watermark-studio)
+
+## Integration
+
+- [Agent API guide](https://nguyenduytan.github.io/ndt-watermark-studio/AGENTS.md): method signatures, working examples, format constraints, and privacy behavior.
+- [Playwright batch example](https://github.com/nguyenduytan/ndt-watermark-studio/blob/main/examples/agent-batch.mjs): local photo inputs to a personalized ZIP.
+
+This is an in-page JavaScript API, not a REST service. Open the editor in Chromium, wait for `window.WatermarkStudio` and its `ready` promise, then call `describe()` and `getState()` for supported fields and formats. Use a separate page or browser context for each job.
+
+- **Load:** `load(input)` opens one file; `loadMany(inputs)` queues up to getState().limits.sources. Inputs include local bytes, File, Blob, or a browser-accessible URL. Only URL inputs need a media fetch.
+- **Configure:** `setLayers`, `addLayer`, `removeLayer`, `applyPreset`, and `setProof` control the stack and proof variables. `linkLayer(id, input)` attaches an image or video watermark. `loadFont(bytes, name)` supports WOFF2, WOFF, OTF, and TTF (1.5 MB per file).
+- **Export:** `exportImage` returns a JPEG, PNG, or WebP Blob. `exportVideo` records in real time (WebM verified; MP4 depends on the browser and is unverified). Keep the tab visible. `exportBatch` produces a ZIP of photos, subject to getState().limits.batch and zipMiB. Serialize Blob bytes inside the browser before transferring to another process.
+- **Proofs:** `{client}`, `{project}`, `{file}`, `{date}`, and `{proof}` are visible text tokens. Multiple recipients require an enabled text layer with `{client}` or `{proof}`. They are not tracking or cryptographic proof.
+- **Privacy:** Source EXIF is not copied by default. JPEG/PNG exports can opt into camera make/model, artist, and copyright from JPEG/PNG sources with `preserveMetadata: true`. Source GPS, embedded thumbnails, other EXIF and the original ICC profile are not copied. Colors use the browser encoder's output space.
+
+## Optional
+
+- [Human quick start and feature guide](https://github.com/nguyenduytan/ndt-watermark-studio#readme)
+- [MIT license](https://github.com/nguyenduytan/ndt-watermark-studio/blob/main/LICENSE)

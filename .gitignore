@@ -1,0 +1,19 @@
+# Test fixtures generated locally
+/tests/*.png
+/tests/*.webm
+/tests/*.mp4
+/tests/*.jpg
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+/desktop/target/
+/desktop/ui/
+/desktop/gen/
+/NDT-Watermark-Studio-*.zip
+/dist/
